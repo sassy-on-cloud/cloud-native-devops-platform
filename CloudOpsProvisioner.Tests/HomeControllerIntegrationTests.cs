@@ -95,7 +95,22 @@ public class HomeControllerIntegrationTests : IDisposable
             databaseCheck.GetProperty("status").GetString());
     }
 
-        [Fact]
+    [Fact]
+    public async Task ReadinessEndpoint_ReturnsSuccess_WhenDatabaseIsAvailable()
+    {
+        var response = await _client.GetAsync("/health/ready");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(
+            "Healthy",
+            document.RootElement.GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task HealthEndpoint_ReturnsUnhealthy_WhenDatabaseIsUnavailable()
     {
         using var factory = new WebApplicationFactory<Program>()
@@ -154,6 +169,29 @@ public class HomeControllerIntegrationTests : IDisposable
 
         Assert.Equal("Unhealthy",
             databaseCheck.GetProperty("status").GetString());
+
+        var readinessResponse = await client.GetAsync("/health/ready");
+
+        Assert.Equal(
+            HttpStatusCode.ServiceUnavailable,
+            readinessResponse.StatusCode);
+
+        using var readinessDocument = JsonDocument.Parse(
+            await readinessResponse.Content.ReadAsStringAsync());
+
+        var readinessRoot = readinessDocument.RootElement;
+        Assert.Equal(
+            "Unhealthy",
+            readinessRoot.GetProperty("status").GetString());
+
+        var readinessDatabaseCheck = readinessRoot.GetProperty("checks")
+            .EnumerateArray()
+            .Single(check =>
+                check.GetProperty("name").GetString() == "postgresql");
+
+        Assert.Equal(
+            "Unhealthy",
+            readinessDatabaseCheck.GetProperty("status").GetString());
     }
 
     [Fact]

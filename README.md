@@ -341,7 +341,7 @@ The application is currently deployed to AWS ECS Fargate behind an Application L
 
 The next stages will extend the platform with stronger security, environment-aware deployments, Kubernetes, and monitoring to create a more complete cloud-native DevOps platform.
 
-**Deployment note:** PostgreSQL-backed request persistence has been verified locally. Production database configuration remains deferred, so database-dependent changes must not be deployed to ECS until that configuration is ready.
+**Deployment note:** PostgreSQL-backed request persistence has been verified locally. Production database configuration is supported by the application, but database-dependent releases must wait until the production database, ECS secret injection, and network access are configured and verified.
 
 ## Learning Approach
 This project is being developed as a progressive Cloud and DevOps learning project.
@@ -479,6 +479,13 @@ The application uses PostgreSQL to persist provisioning requests across applicat
 - .NET 10 SDK
 - Entity Framework Core CLI for database migrations
 
+If the EF Core CLI is not installed, install the version matching the
+application's EF Core packages:
+
+```bash
+dotnet tool install --global dotnet-ef --version 10.0.12
+```
+
 **1. Configure environment variables**
 
 Create a local environment file from the example:
@@ -552,4 +559,65 @@ The following behaviors have been verified locally:
 
 The application currently records and tracks provisioning requests; it does not yet execute Terraform plans or provision AWS infrastructure in response to a submitted request.
 
-The local PostgreSQL setup is for development and testing. Production database configuration, secure secret management, and database-aware health checks remain separate deployment tasks.
+The local PostgreSQL setup is for development and testing. Production database configuration and database-aware health checks are implemented, but deployment remains gated on configuring the production database, ECS secret injection, and database network access.
+
+### Production Database Configuration
+
+The application requires a database connection setting at startup outside the
+`Testing` environment. Configure it using the standard .NET environment
+variable name `ConnectionStrings__DefaultConnection`; the value must be a
+PostgreSQL connection string. Never put production credentials in source
+control, `appsettings*.json`, the container image, or plain-text task-definition
+environment values.
+
+For ECS Fargate, store the complete connection string in AWS Secrets Manager or
+an encrypted Systems Manager Parameter Store parameter and inject it through
+the ECS task definition's `secrets` field:
+
+```json
+{
+  "secrets": [
+    {
+      "name": "ConnectionStrings__DefaultConnection",
+      "valueFrom": "<Secrets Manager secret ARN or SSM parameter ARN>"
+    }
+  ]
+}
+```
+
+Grant the task execution role permission to retrieve the selected secret (and
+to decrypt it when a customer-managed KMS key is used). The ECS task security
+group and database security group must also allow the application task to
+connect to the database. Do not log the injected setting or its component
+credentials.
+
+### Production Database Migrations
+
+The web application does not apply migrations during startup. Keep migrations
+as a controlled, serialized release step: run one migration task for a release
+before updating the web service, and do not run the migration command from each
+application replica. Use the same release revision and inject
+`ConnectionStrings__DefaultConnection` securely into the migration runner.
+
+The command to apply pending migrations is:
+
+```bash
+dotnet ef database update \
+  --project CloudOpsProvisioner \
+  --startup-project CloudOpsProvisioner
+```
+
+Run this command from a .NET SDK environment containing the application source
+and EF Core CLI, with network access to PostgreSQL and the connection setting
+injected as an environment variable. In production, run it as a one-off ECS
+task using a dedicated migration-runner image built from the release revision;
+wait for that task to succeed before deploying the application service. Do not
+pass the connection string as a command-line argument, and do not enable
+automatic migrations in the web service. To inspect generated SQL for review,
+use:
+
+```bash
+dotnet ef migrations script \
+  --project CloudOpsProvisioner \
+  --startup-project CloudOpsProvisioner
+```
