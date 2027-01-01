@@ -111,6 +111,57 @@ Terraform is currently responsible for:
 - CloudWatch logging
 - Resource naming and tagging
 
+### Optional RDS PostgreSQL Preparation
+
+Terraform now includes optional private RDS PostgreSQL resources. They are
+disabled by default with `enable_database = false`, so the existing VPC,
+public subnets, ECS service, task definition, and security groups are unchanged
+unless the option is explicitly enabled. See
+[`terraform/terraform.tfvars.example`](./terraform/terraform.tfvars.example)
+for the non-secret configuration values.
+
+When enabled, Terraform creates two database subnets in the same separate
+Availability Zones as the existing public subnets, one database route table and
+two subnet associations, a database subnet group, an RDS security group and
+its ECS-only ingress rule, and a single RDS PostgreSQL instance. These optional
+resources all have zero instances while the feature is disabled. The database
+is not publicly accessible. Its security group permits TCP 5432 only from the
+existing ECS task security group. The Fargate service remains in its existing
+public subnets with its current public-IP configuration; communication with
+the private database uses the VPC's local route. No NAT Gateway is needed for
+ECS-to-RDS traffic, and no NAT Gateway is added.
+
+Set `enable_database = true` in a local Terraform variables file to include
+these resources in a reviewed Terraform plan. To disable the database,
+`enable_database` must be set to `false`; this removes the optional database
+resources, not merely their network access. The RDS instance defaults to
+single-AZ, encrypted `gp3` storage, seven-day automated backups, and deletion
+protection. Instance class, initial and maximum storage, backup retention,
+Multi-AZ deployment, and deletion protection are configurable. Before
+intentionally removing an enabled database, preserve its data and final
+snapshot; because deletion protection defaults to enabled, disable protection
+in a separately reviewed change first. Use a unique
+`database_final_snapshot_identifier` for each final snapshot.
+
+RDS manages the master password and creates its master secret in AWS Secrets
+Manager. Terraform exposes only the secret ARN alongside the private endpoint,
+database name, and port; it does not output the password or configure ECS
+secret injection. ECS-to-RDS connectivity is scoped by security-group
+reference, not a public CIDR. Application secret injection is a later milestone.
+The default engine version is the PostgreSQL 16 major version, allowing RDS to
+choose a currently available minor in the selected region; a major.minor value
+can be supplied when deliberately pinning a minor version.
+
+Database costs depend on instance class and running time, single-AZ versus
+Multi-AZ deployment, allocated and autoscaled storage, automated backups and
+final snapshots, and the Secrets Manager secret. This configuration does not
+include a cost estimate; check current AWS pricing for the selected region and
+options. VPC subnets, route tables, and security groups avoid NAT Gateway
+charges because no NAT Gateway is required for this path.
+
+This is Terraform preparation only: no AWS resources have been created or
+modified as part of this milestone.
+
 ## CI/CD Pipeline
 
 The project includes an automated GitHub Actions deployment pipeline.
