@@ -1,0 +1,17 @@
+aws_region   = "ap-south-1"
+project_name = "cloud-native-devops-platform"
+environment  = "learning"
+
+# Optional RDS resources remain absent unless explicitly enabled.
+enable_database = false
+
+database_name                      = "cloudops"
+database_master_username           = "cloudops_admin"
+database_engine_version            = "16"
+database_instance_class            = "db.t4g.micro"
+database_allocated_storage         = 20
+database_max_allocated_storage     = 100
+database_backup_retention_days     = 7
+database_multi_az                  = false
+database_deletion_protection       = true
+database_final_snapshot_identifier = "cloud-native-devops-platform-final-snapshot"

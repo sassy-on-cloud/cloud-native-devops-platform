@@ -69,6 +69,111 @@ resource "aws_route_table_association" "public_b" {
   route_table_id = aws_route_table.public.id
 }
 
+resource "aws_subnet" "database" {
+  count = var.enable_database ? 2 : 0
+
+  vpc_id                  = aws_vpc.main.id
+  cidr_block              = count.index == 0 ? "10.20.11.0/24" : "10.20.12.0/24"
+  availability_zone       = count.index == 0 ? aws_subnet.public.availability_zone : aws_subnet.public_b.availability_zone
+  map_public_ip_on_launch = false
+
+  tags = {
+    Name        = "${var.project_name}-database-subnet-${count.index + 1}"
+    Project     = var.project_name
+    Environment = var.environment
+  }
+}
+
+resource "aws_route_table" "database" {
+  count = var.enable_database ? 1 : 0
+
+  vpc_id = aws_vpc.main.id
+
+  tags = {
+    Name        = "${var.project_name}-database-rt"
+    Project     = var.project_name
+    Environment = var.environment
+  }
+}
+
+resource "aws_route_table_association" "database" {
+  count = var.enable_database ? 2 : 0
+
+  subnet_id      = aws_subnet.database[count.index].id
+  route_table_id = aws_route_table.database[0].id
+}
+
+resource "aws_db_subnet_group" "database" {
+  count = var.enable_database ? 1 : 0
+
+  name       = "${var.project_name}-database"
+  subnet_ids = aws_subnet.database[*].id
+
+  tags = {
+    Name        = "${var.project_name}-database-subnets"
+    Project     = var.project_name
+    Environment = var.environment
+  }
+}
+
+resource "aws_security_group" "database" {
+  count = var.enable_database ? 1 : 0
+
+  name        = "${var.project_name}-database-sg"
+  description = "Security group for the private PostgreSQL database"
+  vpc_id      = aws_vpc.main.id
+
+  tags = {
+    Name        = "${var.project_name}-database-sg"
+    Project     = var.project_name
+    Environment = var.environment
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "database_from_ecs" {
+  count = var.enable_database ? 1 : 0
+
+  security_group_id            = aws_security_group.database[0].id
+  referenced_security_group_id = aws_security_group.ecs.id
+  from_port                    = 5432
+  to_port                      = 5432
+  ip_protocol                  = "tcp"
+  description                  = "PostgreSQL access from ECS application tasks"
+}
+
+resource "aws_db_instance" "database" {
+  count = var.enable_database ? 1 : 0
+
+  identifier                  = "${var.project_name}-postgres"
+  engine                      = "postgres"
+  engine_version              = var.database_engine_version
+  instance_class              = var.database_instance_class
+  allocated_storage           = var.database_allocated_storage
+  max_allocated_storage       = var.database_max_allocated_storage
+  storage_type                = "gp3"
+  storage_encrypted           = true
+  db_name                     = var.database_name
+  username                    = var.database_master_username
+  manage_master_user_password = true
+  port                        = 5432
+  db_subnet_group_name        = aws_db_subnet_group.database[0].name
+  vpc_security_group_ids      = [aws_security_group.database[0].id]
+  publicly_accessible         = false
+  multi_az                    = var.database_multi_az
+  backup_retention_period     = var.database_backup_retention_days
+  deletion_protection         = var.database_deletion_protection
+  skip_final_snapshot         = false
+  final_snapshot_identifier   = var.database_final_snapshot_identifier
+  auto_minor_version_upgrade  = true
+  apply_immediately           = false
+
+  tags = {
+    Name        = "${var.project_name}-postgres"
+    Project     = var.project_name
+    Environment = var.environment
+  }
+}
+
 resource "aws_ecr_repository" "app" {
   name                 = "${var.project_name}-app"
   image_tag_mutability = "MUTABLE"
