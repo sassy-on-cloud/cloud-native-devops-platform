@@ -202,6 +202,14 @@ resource "aws_security_group" "alb" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
+  ingress {
+    description = "Allow HTTPS from the internet"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
   egress {
     description = "Allow outbound traffic"
     from_port   = 0
@@ -266,14 +274,40 @@ resource "aws_lb_listener" "http" {
   protocol          = "HTTP"
 
   default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.app.arn
+    type = var.acm_certificate_arn == "" ? "forward" : "redirect"
+
+    target_group_arn = var.acm_certificate_arn == "" ? aws_lb_target_group.app.arn : null
+
+    dynamic "redirect" {
+      for_each = var.acm_certificate_arn == "" ? [] : [true]
+
+      content {
+        port        = "443"
+        protocol    = "HTTPS"
+        status_code = "HTTP_301"
+      }
+    }
   }
 
   tags = {
     Name        = "${var.project_name}-http-listener"
     Project     = var.project_name
     Environment = var.environment
+  }
+}
+
+resource "aws_lb_listener" "https" {
+  count = var.acm_certificate_arn == "" ? 0 : 1
+
+  load_balancer_arn = aws_lb.app.arn
+  port              = 443
+  protocol          = "HTTPS"
+  certificate_arn   = var.acm_certificate_arn
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.app.arn
   }
 }
 
@@ -298,9 +332,10 @@ resource "aws_ecs_task_definition" "app" {
 
   container_definitions = jsonencode([
     {
-      name      = "cloudops-provisioner"
-      image     = "${aws_ecr_repository.app.repository_url}:latest"
-      essential = true
+      name       = "cloudops-provisioner"
+      image      = "${aws_ecr_repository.app.repository_url}:latest"
+      essential  = true
+      privileged = false
 
       portMappings = [
         {

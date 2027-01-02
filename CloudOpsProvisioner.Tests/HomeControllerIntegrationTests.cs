@@ -1,19 +1,26 @@
-using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using CloudOpsProvisioner.Data;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace CloudOpsProvisioner.Tests;
 
+[Collection("Database configuration")]
 public class HomeControllerIntegrationTests : IDisposable
 {
+    private const string ForwardedNetworksEnvironmentVariable =
+        "ForwardedHeaders__KnownNetworks";
+
     private readonly WebApplicationFactory<Program> _factory;
     private readonly HttpClient _client;
 
@@ -246,6 +253,106 @@ public class HomeControllerIntegrationTests : IDisposable
 
         Assert.Empty(
             document.RootElement.GetProperty("checks").EnumerateArray());
+    }
+
+    [Fact]
+    public void ForwardedHeaders_TrustOnlyTheDefaultAlbSubnets()
+    {
+        using var configuredNetworks =
+            SetForwardedNetworksEnvironmentVariable(null);
+        using var factory = CreateForwardedHeadersFactory();
+
+        var options = factory.Services
+            .GetRequiredService<IOptions<ForwardedHeadersOptions>>()
+            .Value;
+
+        Assert.Equal(
+            ForwardedHeaders.XForwardedFor |
+            ForwardedHeaders.XForwardedProto,
+            options.ForwardedHeaders);
+        Assert.Equal(1, options.ForwardLimit);
+
+        Assert.Equal(2, options.KnownIPNetworks.Count);
+        Assert.Contains(options.KnownIPNetworks, network => network.Contains(
+            IPAddress.Parse("10.20.1.15")));
+        Assert.Contains(options.KnownIPNetworks, network => network.Contains(
+            IPAddress.Parse("10.20.2.15")));
+        Assert.DoesNotContain(options.KnownIPNetworks, network => network.Contains(
+            IPAddress.Parse("10.20.3.15")));
+        Assert.DoesNotContain(options.KnownIPNetworks, network => network.Contains(
+            IPAddress.Parse("192.0.2.15")));
+    }
+
+    [Fact]
+    public void ForwardedHeaders_UsesCustomCommaSeparatedNetworks()
+    {
+        using var configuredNetworks = SetForwardedNetworksEnvironmentVariable(
+            "192.168.10.0/24, 192.168.20.0/24");
+        using var factory = CreateForwardedHeadersFactory();
+
+        var networks = factory.Services
+            .GetRequiredService<IOptions<ForwardedHeadersOptions>>()
+            .Value
+            .KnownIPNetworks;
+
+        Assert.Equal(2, networks.Count);
+        Assert.Contains(networks, network => network.Contains(
+            IPAddress.Parse("192.168.10.5")));
+        Assert.Contains(networks, network => network.Contains(
+            IPAddress.Parse("192.168.20.5")));
+        Assert.DoesNotContain(networks, network => network.Contains(
+            IPAddress.Parse("10.20.1.15")));
+    }
+
+    [Theory]
+    [InlineData("not-a-cidr")]
+    [InlineData("10.20.1.0/24,")]
+    public void ForwardedHeaders_RejectsInvalidOrEmptyNetworkEntries(
+        string configuredNetworks)
+    {
+        using var configuration = SetForwardedNetworksEnvironmentVariable(
+            configuredNetworks);
+        using var factory = CreateForwardedHeadersFactory();
+
+        var exception = Assert.ThrowsAny<Exception>(
+            () => factory.CreateClient());
+
+        Assert.Contains(
+            "ForwardedHeaders:KnownNetworks",
+            exception.ToString());
+        Assert.Contains("position", exception.ToString());
+    }
+
+    private static WebApplicationFactory<Program> CreateForwardedHeadersFactory()
+    {
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder => builder.UseEnvironment("Testing"));
+    }
+
+    private static IDisposable SetForwardedNetworksEnvironmentVariable(
+        string? value)
+    {
+        return new EnvironmentVariableScope(
+            ForwardedNetworksEnvironmentVariable,
+            value);
+    }
+
+    private sealed class EnvironmentVariableScope : IDisposable
+    {
+        private readonly string? _originalValue;
+        private readonly string _name;
+
+        public EnvironmentVariableScope(string name, string? value)
+        {
+            _name = name;
+            _originalValue = Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name, value);
+        }
+
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable(_name, _originalValue);
+        }
     }
 
     [Fact]

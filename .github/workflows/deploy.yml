@@ -14,7 +14,6 @@ on:
       - 'Directory.Build.*'
 
 permissions:
-  id-token: write
   contents: read
 
 env:
@@ -28,6 +27,10 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - name: Checkout repository

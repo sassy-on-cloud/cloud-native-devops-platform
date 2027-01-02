@@ -16,6 +16,17 @@ variable "environment" {
   default     = "learning"
 }
 
+variable "acm_certificate_arn" {
+  description = "ARN of an existing, validated ACM certificate in aws_region; empty keeps the existing HTTP-only listener behavior"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.acm_certificate_arn == "" || can(regex("^arn:[^:]+:acm:[^:]+:[0-9]{12}:certificate/.+$", var.acm_certificate_arn))
+    error_message = "acm_certificate_arn must be empty or a valid ACM certificate ARN."
+  }
+}
+
 variable "enable_database" {
   description = "Whether to create the optional private RDS PostgreSQL database and its networking resources"
   type        = bool

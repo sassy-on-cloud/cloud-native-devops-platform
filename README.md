@@ -162,6 +162,70 @@ charges because no NAT Gateway is required for this path.
 This is Terraform preparation only: no AWS resources have been created or
 modified as part of this milestone.
 
+### Optional ALB HTTPS
+
+The existing HTTP listener and target group remain in place. To prepare HTTPS,
+set `acm_certificate_arn` in a local Terraform variables file to the ARN of an
+already-issued and validated ACM certificate in the same AWS region as the
+ALB. Terraform does not create certificates or assume a domain name. The
+certificate must cover the hostname clients will use, and DNS for that
+hostname must point to the ALB.
+
+With an ARN configured, Terraform conditionally creates an HTTPS listener on
+port 443 using `ELBSecurityPolicy-TLS13-1-2-2021-06` and forwards to the
+existing application target group. The port 80 listener redirects to HTTPS
+with HTTP 301 responses. Without an ARN, the HTTPS listener is absent and
+existing HTTP requests continue to forward to the application. The ALB
+security group allows public ports 80 and 443; ECS application ingress remains
+limited to port 8080 from the ALB security group. Existing target-group health
+checks remain unchanged.
+
+The app processes one `X-Forwarded-For`/`X-Forwarded-Proto` hop only when the
+request came from a configured trusted proxy network. By default, the trusted
+networks are the existing ALB public subnet CIDRs `10.20.1.0/24` and
+`10.20.2.0/24`. If either ALB subnet CIDR changes, set the comma-separated
+`ForwardedHeaders__KnownNetworks` application setting to the exact trusted
+ALB subnet CIDRs (for example, `10.21.1.0/24,10.21.2.0/24`). Every entry is
+validated at startup; empty or invalid CIDRs stop startup. Do not configure
+the whole VPC or untrusted client networks. Forwarded headers are processed
+before HSTS or HTTPS redirection.
+ASP.NET Core's HTTPS redirection is opt-in with `Https__Enabled=true`, avoiding
+an HTTP redirect loop for the current HTTP-only deployment; the ALB handles
+client HTTP redirects when its certificate listener is enabled. HSTS is
+production-only and is emitted only for requests the app recognizes as HTTPS.
+Local HTTP development remains unchanged.
+
+ASP.NET Core antiforgery cookies are HttpOnly and SameSite Strict; they are
+marked Secure when the request is HTTPS, including HTTPS terminated at the ALB
+after trusted forwarded headers are processed. This preserves HTTP-only
+behavior when HTTPS is not enabled. The application has no authentication
+scheme or authentication cookies, and this change does not introduce login
+requirements.
+
+The application container now runs as the non-root user provided by the .NET
+runtime image, and its ECS definition explicitly disables privileged mode.
+The existing 256 CPU/512 MiB sizing, public task IPs, ECS execution-role ARN,
+and security-group egress are unchanged to avoid deployment or networking
+breakage. Tasks still have public IPs, although the ECS security group accepts
+application ingress only from the ALB; removing public IPs requires a separate
+egress design and could add NAT or endpoint costs. No ECS task role is
+configured. A dedicated task role, scoped execution-role permissions,
+read-only root filesystem with tested writable paths, reduced egress, and
+resource-sizing changes require IAM review and/or runtime validation before
+migration.
+
+The deployment workflow grants `id-token: write` only to its deployment job
+and uses the existing OIDC-assumed role; the CI workflow retains
+`contents: read` only. No static AWS credentials are present. The role ARN is
+currently configured in the workflow, and its exact AWS policy must continue
+to be reviewed and restricted to the required ECR/ECS operations.
+
+ACM public certificates have no additional certificate charge. The ALB and
+its hourly and load-balancer-capacity usage continue to incur AWS costs;
+enabling HTTPS itself does not remove those ALB charges. Existing public IPv4
+address charges may also apply to internet-facing networking. No WAF, NAT
+Gateway, or other paid service was added.
+
 ## CI/CD Pipeline
 
 The project includes an automated GitHub Actions deployment pipeline.
