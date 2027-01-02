@@ -406,8 +406,7 @@ The project is being developed in stages.
 - [ ] Improved application security
 - [ ] AWS WAF
 - [ ] Kubernetes / Amazon EKS deployment
-- [ ] Prometheus monitoring
-- [ ] Grafana dashboards
+- [x] Optional AWS CloudWatch monitoring dashboard and infrastructure alarms
 - [ ] Application and infrastructure observability
 - [ ] ECS vs EKS comparison
 - [ ] Final production-style cloud-native architecture
