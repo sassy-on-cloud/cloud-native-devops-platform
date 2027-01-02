@@ -444,3 +444,321 @@ resource "aws_ecs_service" "app" {
     ignore_changes = [task_definition]
   }
 }
+
+resource "aws_cloudwatch_dashboard" "monitoring" {
+  count = var.enable_monitoring ? 1 : 0
+
+  dashboard_name = "${var.project_name}-monitoring"
+  dashboard_body = jsonencode({
+    widgets = [
+      {
+        type   = "metric"
+        x      = 0
+        y      = 0
+        width  = 12
+        height = 6
+        properties = {
+          title  = "ECS Service CPU Utilization"
+          view   = "timeSeries"
+          region = var.aws_region
+          period = 300
+          stat   = "Average"
+          metrics = [[
+            "AWS/ECS",
+            "CPUUtilization",
+            "ClusterName",
+            aws_ecs_cluster.main.name,
+            "ServiceName",
+            aws_ecs_service.app.name
+          ]]
+          yAxis = {
+            left = {
+              min = 0
+              max = 100
+            }
+          }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 0
+        width  = 12
+        height = 6
+        properties = {
+          title  = "ECS Service Memory Utilization"
+          view   = "timeSeries"
+          region = var.aws_region
+          period = 300
+          stat   = "Average"
+          metrics = [[
+            "AWS/ECS",
+            "MemoryUtilization",
+            "ClusterName",
+            aws_ecs_cluster.main.name,
+            "ServiceName",
+            aws_ecs_service.app.name
+          ]]
+          yAxis = {
+            left = {
+              min = 0
+              max = 100
+            }
+          }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 6
+        width  = 12
+        height = 6
+        properties = {
+          title  = "ALB Healthy and Unhealthy Targets"
+          view   = "timeSeries"
+          region = var.aws_region
+          period = 300
+          metrics = [
+            [
+              "AWS/ApplicationELB",
+              "HealthyHostCount",
+              "LoadBalancer",
+              aws_lb.app.arn_suffix,
+              "TargetGroup",
+              aws_lb_target_group.app.arn_suffix,
+              {
+                stat  = "Minimum"
+                label = "Healthy targets"
+              }
+            ],
+            [
+              "AWS/ApplicationELB",
+              "UnHealthyHostCount",
+              "LoadBalancer",
+              aws_lb.app.arn_suffix,
+              "TargetGroup",
+              aws_lb_target_group.app.arn_suffix,
+              {
+                stat  = "Maximum"
+                label = "Unhealthy targets"
+              }
+            ]
+          ]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 6
+        width  = 12
+        height = 6
+        properties = {
+          title  = "ALB Target Response Time (p95)"
+          view   = "timeSeries"
+          region = var.aws_region
+          period = 300
+          metrics = [[
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "LoadBalancer",
+            aws_lb.app.arn_suffix,
+            "TargetGroup",
+            aws_lb_target_group.app.arn_suffix,
+            {
+              stat = "p95"
+            }
+          ]]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 12
+        width  = 12
+        height = 6
+        properties = {
+          title  = "ALB Target and Load Balancer 5xx Responses"
+          view   = "timeSeries"
+          region = var.aws_region
+          period = 300
+          stat   = "Sum"
+          metrics = [
+            [
+              "AWS/ApplicationELB",
+              "HTTPCode_Target_5XX_Count",
+              "LoadBalancer",
+              aws_lb.app.arn_suffix,
+              "TargetGroup",
+              aws_lb_target_group.app.arn_suffix,
+              {
+                stat  = "Sum"
+                label = "Target 5xx"
+              }
+            ],
+            [
+              "AWS/ApplicationELB",
+              "HTTPCode_ELB_5XX_Count",
+              "LoadBalancer",
+              aws_lb.app.arn_suffix,
+              {
+                stat  = "Sum"
+                label = "Load balancer 5xx"
+              }
+            ]
+          ]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 12
+        width  = 12
+        height = 6
+        properties = {
+          title  = "ALB Request Count"
+          view   = "timeSeries"
+          region = var.aws_region
+          period = 300
+          stat   = "Sum"
+          metrics = [[
+            "AWS/ApplicationELB",
+            "RequestCount",
+            "LoadBalancer",
+            aws_lb.app.arn_suffix
+          ]]
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_cloudwatch_metric_alarm" "ecs_cpu_high" {
+  count = var.enable_monitoring ? 1 : 0
+
+  alarm_name          = "${var.project_name}-ecs-high-cpu"
+  alarm_description   = "ECS service average CPU utilization remains high."
+  namespace           = "AWS/ECS"
+  metric_name         = "CPUUtilization"
+  statistic           = "Average"
+  period              = var.ecs_utilization_alarm_period_seconds
+  evaluation_periods  = var.ecs_utilization_alarm_evaluation_periods
+  datapoints_to_alarm = var.ecs_utilization_alarm_datapoints_to_alarm
+  threshold           = var.ecs_cpu_alarm_threshold
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.monitoring_alarm_action_arns
+
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = aws_ecs_service.app.name
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "ecs_memory_high" {
+  count = var.enable_monitoring ? 1 : 0
+
+  alarm_name          = "${var.project_name}-ecs-high-memory"
+  alarm_description   = "ECS service average memory utilization remains high."
+  namespace           = "AWS/ECS"
+  metric_name         = "MemoryUtilization"
+  statistic           = "Average"
+  period              = var.ecs_utilization_alarm_period_seconds
+  evaluation_periods  = var.ecs_utilization_alarm_evaluation_periods
+  datapoints_to_alarm = var.ecs_utilization_alarm_datapoints_to_alarm
+  threshold           = var.ecs_memory_alarm_threshold
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.monitoring_alarm_action_arns
+
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = aws_ecs_service.app.name
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "alb_unhealthy_targets" {
+  count = var.enable_monitoring ? 1 : 0
+
+  alarm_name          = "${var.project_name}-alb-unhealthy-targets"
+  alarm_description   = "At least one ALB target has remained unhealthy."
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "UnHealthyHostCount"
+  statistic           = "Maximum"
+  period              = var.alb_health_alarm_period_seconds
+  evaluation_periods  = var.alb_health_alarm_evaluation_periods
+  datapoints_to_alarm = var.alb_health_alarm_evaluation_periods
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.monitoring_alarm_action_arns
+
+  dimensions = {
+    LoadBalancer = aws_lb.app.arn_suffix
+    TargetGroup  = aws_lb_target_group.app.arn_suffix
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "alb_zero_healthy_targets" {
+  count = var.enable_monitoring ? 1 : 0
+
+  alarm_name          = "${var.project_name}-alb-zero-healthy-targets"
+  alarm_description   = "The ALB has no healthy application targets."
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "HealthyHostCount"
+  statistic           = "Minimum"
+  period              = var.alb_health_alarm_period_seconds
+  evaluation_periods  = var.alb_health_alarm_evaluation_periods
+  datapoints_to_alarm = var.alb_health_alarm_evaluation_periods
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.monitoring_alarm_action_arns
+
+  dimensions = {
+    LoadBalancer = aws_lb.app.arn_suffix
+    TargetGroup  = aws_lb_target_group.app.arn_suffix
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "alb_target_5xx" {
+  count = var.enable_monitoring ? 1 : 0
+
+  alarm_name          = "${var.project_name}-alb-target-5xx"
+  alarm_description   = "Target-generated HTTP 5xx responses exceeded the configured period threshold."
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "HTTPCode_Target_5XX_Count"
+  statistic           = "Sum"
+  period              = var.alb_5xx_alarm_period_seconds
+  evaluation_periods  = var.alb_5xx_alarm_evaluation_periods
+  datapoints_to_alarm = var.alb_5xx_alarm_datapoints_to_alarm
+  threshold           = var.alb_target_5xx_alarm_threshold
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.monitoring_alarm_action_arns
+
+  dimensions = {
+    LoadBalancer = aws_lb.app.arn_suffix
+    TargetGroup  = aws_lb_target_group.app.arn_suffix
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "alb_load_balancer_5xx" {
+  count = var.enable_monitoring ? 1 : 0
+
+  alarm_name          = "${var.project_name}-alb-load-balancer-5xx"
+  alarm_description   = "Load-balancer-generated HTTP 5xx responses exceeded the configured period threshold."
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "HTTPCode_ELB_5XX_Count"
+  statistic           = "Sum"
+  period              = var.alb_5xx_alarm_period_seconds
+  evaluation_periods  = var.alb_5xx_alarm_evaluation_periods
+  datapoints_to_alarm = var.alb_5xx_alarm_datapoints_to_alarm
+  threshold           = var.alb_load_balancer_5xx_alarm_threshold
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.monitoring_alarm_action_arns
+
+  dimensions = {
+    LoadBalancer = aws_lb.app.arn_suffix
+  }
+}

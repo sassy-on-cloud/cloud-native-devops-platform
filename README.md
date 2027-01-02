@@ -226,6 +226,65 @@ enabling HTTPS itself does not remove those ALB charges. Existing public IPv4
 address charges may also apply to internet-facing networking. No WAF, NAT
 Gateway, or other paid service was added.
 
+### Optional CloudWatch Monitoring
+
+The CloudWatch dashboard and infrastructure alarms are controlled by
+`enable_monitoring`, which defaults to `false`. Set it to `true` in a reviewed
+Terraform variable configuration to include the monitoring resources. With
+the default disabled value, Terraform creates no monitoring dashboard or
+metric alarms, and the existing ECS, ALB, and log-group behavior is unchanged.
+
+The dashboard uses Terraform-derived ECS cluster/service and ALB/target-group
+dimensions. It shows ECS CPU and memory utilization (five-minute averages),
+ALB healthy and unhealthy target counts, target response-time p95, target and
+load-balancer 5xx response counts, and request count. ALB count widgets use
+five-minute sums; target response time uses the p95 statistic. These are
+standard ECS and ALB metrics; Container Insights is not enabled.
+
+Default alarm behavior when monitoring is enabled:
+
+| Alarm | Default condition |
+|---|---|
+| ECS CPU | Average utilization at least 80% for 3 of 5 one-minute periods |
+| ECS memory | Average utilization at least 80% for 3 of 5 one-minute periods |
+| ALB unhealthy targets | Maximum unhealthy target count at least 1 for 2 consecutive one-minute periods |
+| ALB zero healthy targets | Minimum healthy target count below 1 for 2 consecutive one-minute periods |
+| Target-generated 5xx | At least 5 target 5xx responses in each of 2 consecutive five-minute periods |
+| Load-balancer-generated 5xx | At least 3 load-balancer 5xx responses in each of 2 consecutive five-minute periods |
+
+Thresholds, utilization/health periods, and evaluation periods/datapoints are
+configurable through `ecs_cpu_alarm_threshold`,
+`ecs_memory_alarm_threshold`, `ecs_utilization_alarm_*`,
+`alb_health_alarm_*`, `alb_target_5xx_alarm_threshold`,
+`alb_load_balancer_5xx_alarm_threshold`, and `alb_5xx_alarm_*` variables.
+Metric alarms use `treat_missing_data = "notBreaching"` so sparse or missing
+ALB traffic metrics do not notify as errors during idle periods. Consequently,
+missing target-health samples alone do not prove an outage; the zero-healthy
+alarm triggers when CloudWatch reports a healthy-host value below one for its
+configured periods.
+
+Alarms are created even when no notification action is configured. To connect
+notifications, set `monitoring_alarm_action_arns` to one or more already
+existing CloudWatch alarm action ARNs, such as a topic ARN your organization
+has provisioned. The default is an empty list; Terraform does not create an
+SNS topic, subscription, or notification destination.
+
+CloudWatch dashboards and metric alarms can incur charges depending on account
+allowances, region, and usage. ECS standard service metrics are vended
+metrics; this configuration adds no Container Insights, custom metrics, log
+metric filters, access-log storage, or third-party monitoring. Existing
+CloudWatch application log retention remains seven days. The ALB's existing
+hourly, LCU, and public IPv4 charges are unchanged.
+
+To disable monitoring, set `enable_monitoring = false`. Terraform then plans
+removal of the optional dashboard and alarms, while leaving the application,
+ECS/ALB networking, and existing log group unchanged. Outputs
+`monitoring_dashboard_name` and `monitoring_dashboard_url` are null when
+monitoring is disabled.
+
+These are configuration changes only. No AWS resources are created until a
+reviewed Terraform apply is performed.
+
 ## CI/CD Pipeline
 
 The project includes an automated GitHub Actions deployment pipeline.

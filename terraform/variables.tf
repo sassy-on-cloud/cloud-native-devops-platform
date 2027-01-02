@@ -132,3 +132,147 @@ variable "database_final_snapshot_identifier" {
     error_message = "database_final_snapshot_identifier must start with a letter, end with a letter or number, and contain only letters, numbers, or hyphens."
   }
 }
+
+variable "enable_monitoring" {
+  description = "Whether to create the optional CloudWatch dashboard and infrastructure alarms"
+  type        = bool
+  default     = false
+}
+
+variable "monitoring_alarm_action_arns" {
+  description = "Existing ARNs to invoke when an enabled monitoring alarm enters ALARM state; an empty list disables notifications"
+  type        = list(string)
+  default     = []
+}
+
+variable "ecs_cpu_alarm_threshold" {
+  description = "Average ECS service CPU utilization percentage that triggers the high CPU alarm"
+  type        = number
+  default     = 80
+
+  validation {
+    condition     = var.ecs_cpu_alarm_threshold > 0 && var.ecs_cpu_alarm_threshold <= 100
+    error_message = "ecs_cpu_alarm_threshold must be greater than 0 and no more than 100."
+  }
+}
+
+variable "ecs_memory_alarm_threshold" {
+  description = "Average ECS service memory utilization percentage that triggers the high memory alarm"
+  type        = number
+  default     = 80
+
+  validation {
+    condition     = var.ecs_memory_alarm_threshold > 0 && var.ecs_memory_alarm_threshold <= 100
+    error_message = "ecs_memory_alarm_threshold must be greater than 0 and no more than 100."
+  }
+}
+
+variable "ecs_utilization_alarm_period_seconds" {
+  description = "Period in seconds for ECS CPU and memory utilization alarms"
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = contains([60, 300, 900, 3600], var.ecs_utilization_alarm_period_seconds)
+    error_message = "ecs_utilization_alarm_period_seconds must be 60, 300, 900, or 3600."
+  }
+}
+
+variable "ecs_utilization_alarm_evaluation_periods" {
+  description = "Number of recent periods evaluated by ECS CPU and memory alarms"
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.ecs_utilization_alarm_evaluation_periods >= 1 && var.ecs_utilization_alarm_evaluation_periods <= 10 && floor(var.ecs_utilization_alarm_evaluation_periods) == var.ecs_utilization_alarm_evaluation_periods
+    error_message = "ecs_utilization_alarm_evaluation_periods must be a whole number from 1 through 10."
+  }
+}
+
+variable "ecs_utilization_alarm_datapoints_to_alarm" {
+  description = "Number of breaching datapoints required to trigger ECS CPU and memory alarms"
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.ecs_utilization_alarm_datapoints_to_alarm >= 1 && var.ecs_utilization_alarm_datapoints_to_alarm <= var.ecs_utilization_alarm_evaluation_periods && floor(var.ecs_utilization_alarm_datapoints_to_alarm) == var.ecs_utilization_alarm_datapoints_to_alarm
+    error_message = "ecs_utilization_alarm_datapoints_to_alarm must be a whole number from 1 through ecs_utilization_alarm_evaluation_periods."
+  }
+}
+
+variable "alb_health_alarm_period_seconds" {
+  description = "Period in seconds for ALB healthy and unhealthy target alarms"
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = contains([60, 300], var.alb_health_alarm_period_seconds)
+    error_message = "alb_health_alarm_period_seconds must be 60 or 300."
+  }
+}
+
+variable "alb_health_alarm_evaluation_periods" {
+  description = "Consecutive breaching periods required for ALB target health alarms"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.alb_health_alarm_evaluation_periods >= 1 && var.alb_health_alarm_evaluation_periods <= 10 && floor(var.alb_health_alarm_evaluation_periods) == var.alb_health_alarm_evaluation_periods
+    error_message = "alb_health_alarm_evaluation_periods must be a whole number from 1 through 10."
+  }
+}
+
+variable "alb_target_5xx_alarm_threshold" {
+  description = "Target-generated HTTP 5xx responses per ALB alarm period that trigger the target error alarm"
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.alb_target_5xx_alarm_threshold > 0
+    error_message = "alb_target_5xx_alarm_threshold must be greater than 0."
+  }
+}
+
+variable "alb_load_balancer_5xx_alarm_threshold" {
+  description = "Load-balancer-generated HTTP 5xx responses per ALB alarm period that trigger the load balancer error alarm"
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.alb_load_balancer_5xx_alarm_threshold > 0
+    error_message = "alb_load_balancer_5xx_alarm_threshold must be greater than 0."
+  }
+}
+
+variable "alb_5xx_alarm_period_seconds" {
+  description = "Period in seconds for ALB target and load balancer 5xx alarms"
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = contains([60, 300, 600, 900], var.alb_5xx_alarm_period_seconds)
+    error_message = "alb_5xx_alarm_period_seconds must be 60, 300, 600, or 900."
+  }
+}
+
+variable "alb_5xx_alarm_evaluation_periods" {
+  description = "Number of recent periods evaluated by ALB target and load balancer 5xx alarms"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.alb_5xx_alarm_evaluation_periods >= 1 && var.alb_5xx_alarm_evaluation_periods <= 10 && floor(var.alb_5xx_alarm_evaluation_periods) == var.alb_5xx_alarm_evaluation_periods
+    error_message = "alb_5xx_alarm_evaluation_periods must be a whole number from 1 through 10."
+  }
+}
+
+variable "alb_5xx_alarm_datapoints_to_alarm" {
+  description = "Number of breaching datapoints required to trigger ALB target and load balancer 5xx alarms"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.alb_5xx_alarm_datapoints_to_alarm >= 1 && var.alb_5xx_alarm_datapoints_to_alarm <= var.alb_5xx_alarm_evaluation_periods && floor(var.alb_5xx_alarm_datapoints_to_alarm) == var.alb_5xx_alarm_datapoints_to_alarm
+    error_message = "alb_5xx_alarm_datapoints_to_alarm must be a whole number from 1 through alb_5xx_alarm_evaluation_periods."
+  }
+}
