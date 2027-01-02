@@ -1,9 +1,56 @@
 using CloudOpsProvisioner.Data;
 using CloudOpsProvisioner.Services;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var trustedProxyNetworkConfiguration = builder.Configuration[
+    "ForwardedHeaders:KnownNetworks"] ?? "10.20.1.0/24,10.20.2.0/24";
+var trustedProxyNetworks = new List<System.Net.IPNetwork>();
+var configuredNetworks = trustedProxyNetworkConfiguration.Split(',');
+
+for (var index = 0; index < configuredNetworks.Length; index++)
+{
+    var network = configuredNetworks[index].Trim();
+    if (string.IsNullOrWhiteSpace(network) ||
+        !System.Net.IPNetwork.TryParse(network, out var parsedNetwork))
+    {
+        throw new InvalidOperationException(
+            "ForwardedHeaders:KnownNetworks contains an invalid or empty " +
+            $"CIDR entry at position {index + 1}.");
+    }
+
+    trustedProxyNetworks.Add(parsedNetwork);
+}
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor |
+        ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+    foreach (var network in trustedProxyNetworks)
+    {
+        options.KnownIPNetworks.Add(network);
+    }
+
+    options.ForwardLimit = 1;
+});
+
+builder.Services.AddHttpsRedirection(options =>
+{
+    options.HttpsPort = 443;
+});
+
+builder.Services.AddAntiforgery(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+});
 
 var connectionString =
     builder.Configuration.GetConnectionString("DefaultConnection");
@@ -36,6 +83,19 @@ builder.Services
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+
+if (app.Environment.IsProduction())
+{
+    app.UseExceptionHandler("/Home/Error");
+    app.UseHsts();
+}
+
+if (app.Configuration.GetValue<bool>("Https:Enabled"))
+{
+    app.UseHttpsRedirection();
+}
+
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -56,12 +116,6 @@ app.Use(async (context, next) =>
 
     await next();
 });
-
-if (!app.Environment.IsDevelopment())
-{
-    app.UseExceptionHandler("/Home/Error");
-    app.UseHsts();
-}
 
 app.UseStaticFiles();
 app.UseRouting();
