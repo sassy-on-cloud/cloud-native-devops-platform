@@ -485,7 +485,7 @@ The project is being developed in stages.
 | Networking | Amazon VPC, Subnets, Internet Gateway, Route Tables |
 | Security | AWS IAM, Security Groups, GitHub OIDC |
 | Logging | Amazon CloudWatch |
-| Monitoring | AWS CloudWatch (optional dashboard and alarms) |
+| Planned Monitoring | AWS CloudWatch (optional dashboard and alarms) |
 | Planned Security | AWS WAF |
 | Planned Orchestration | Amazon EKS |
 
